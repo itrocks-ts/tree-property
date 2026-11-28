@@ -63,7 +63,7 @@ are shown in root order while their stored parent references are preserved.
 Materialized Path uses one or three bytes per level and updates descendants by path prefix. Sparse Nested Set
 uses 24 bytes per node and moves an interval when the destination has space. If that space is insufficient,
 it repacks the branch or relabels a larger subtree. Each uses a spacing of up to 256 positions for its usual
-allocation. See [the comparison on 60,000 tickets](docs/specification.md#comparaison-sur-60-000-tickets).
+allocation. See [the comparison on 60,000 tickets](docs/specification.md#comparison-on-60000-tickets).
 
 To change algorithms, select the matching import and export in [`src/algorithm.ts`](src/algorithm.ts), rebuild the package,
 restart the application, and run `rebuildTrees(Type)` for each affected class before serving tree writes. The
