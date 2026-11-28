@@ -1,0 +1,70 @@
+{
+	"author": {
+		"name": "Baptiste Pillot",
+		"email": "baptiste@pillot.fr"
+	},
+	"dependencies": {
+		"@itrocks/class-type": "latest",
+		"@itrocks/decorator": "latest",
+		"@itrocks/length": "latest",
+		"@itrocks/property-type": "latest",
+		"@itrocks/reflect": "latest",
+		"@itrocks/rename": "latest",
+		"@itrocks/sort": "latest",
+		"@itrocks/sql-build": "latest",
+		"@itrocks/sql-functions": "latest",
+		"@itrocks/storage": "latest",
+		"@itrocks/storage-event": "latest",
+		"@itrocks/store": "latest",
+		"@itrocks/transformer": "latest",
+		"@itrocks/unique": "latest"
+	},
+	"description": "Maintains indexed tree data for recursive business object relationships",
+	"devDependencies": {
+		"@itrocks/class-file": "latest",
+		"@itrocks/class-view": "latest",
+		"@itrocks/compose": "latest",
+		"@itrocks/core-transformers": "latest",
+		"@itrocks/framework": "latest",
+		"@itrocks/mysql": "latest",
+		"@types/node": "^24.10",
+		"typescript": "^7.0"
+	},
+	"engines": {
+		"node": ">=24"
+	},
+	"exports": {
+		".": "./cjs/tree-property.js",
+		"./mysql": "./cjs/mysql.js"
+	},
+	"files": [
+		"LICENSE",
+		"README.md",
+		"cjs",
+		"docs",
+		"!**/*.map"
+	],
+	"homepage": "https://it.rocks",
+	"keywords": [
+		"backend",
+		"decorator",
+		"hierarchy",
+		"it.rocks",
+		"materialized path",
+		"mysql",
+		"nested set",
+		"orm",
+		"tree"
+	],
+	"license": "LGPL-3.0-or-later",
+	"name": "@itrocks/tree-property",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/itrocks-ts/tree-property.git"
+	},
+	"scripts": {
+		"build": "tsc",
+		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
+	},
+	"version": "0.0.2"
+}

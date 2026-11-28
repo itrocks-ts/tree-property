@@ -1,0 +1,72 @@
+# tree-property
+
+Maintains indexed tree data for recursive business object relationships.
+
+## Declare a tree
+
+```ts
+import { Representative } from '@itrocks/class-view'
+import type { Binary }    from '@itrocks/property-type'
+import { Sort }           from '@itrocks/sort'
+import { Store }          from '@itrocks/store'
+import { Tree }           from '@itrocks/tree-property'
+
+@Representative('subject')
+@Sort('subject')
+@Store()
+export class Ticket
+{
+	parent?: Ticket
+	subject = ''
+
+	@Tree('parent')
+	tree?: Binary
+}
+```
+
+Use the optional `Binary` type for the calculated property and give `Tree` the name of an explicit parent relation.
+Assigning the parent changes the object in memory. Saving it through the MySQL data source updates the path
+and any affected descendants. Use separate path properties for independent hierarchies.
+
+## Configure MySQL
+
+The framework automatically enables the [storage events](https://github.com/itrocks-ts/storage-event) supplied
+by the package dependency on the configured data source.
+
+`@Tree` declares the length and uniqueness of the path. The application's schema maintenance creates the column
+and unique index from the model. Existing records initially have null paths.
+Use the configured data source to populate or reconstruct the paths after introducing a tree or changing its sort.
+
+```ts
+import { rebuildTrees } from '@itrocks/tree-property/mysql'
+
+await rebuildTrees(Ticket)
+```
+
+Pass a data source as the second argument when using a source other than the application's main data source.
+
+## Storage and maintenance
+
+MySQL stores tree data in a nullable indexed `VARBINARY(3000)` column. This index size requires InnoDB tables
+with a 16 KiB page size and a row format supporting 3072-byte keys. MySQL sorts the stored bytes in ascending
+tree order and in descending reverse tree order. Keep the in-memory string opaque.
+
+The adapter uses class sort metadata and the row id to break ties. A branch move updates affected descendants.
+A cooperative lock on the store coordinates writers, and the transaction publishes the updated
+paths together. If deletion leaves dangling parent references under the normal persistence rules, those objects
+are shown in root order while their stored parent references are preserved.
+
+## Select the storage algorithm
+
+Materialized Path uses one or three bytes per level and updates descendants by path prefix. Sparse Nested Set
+uses 24 bytes per node and moves an interval when the destination has space. If that space is insufficient,
+it repacks the branch or relabels a larger subtree. Each uses a spacing of up to 256 positions for its usual
+allocation. See [the comparison on 60,000 tickets](docs/specification.md#comparaison-sur-60-000-tickets).
+
+To change algorithms, select the matching import and export in [`src/algorithm.ts`](src/algorithm.ts), rebuild the package,
+restart the application, and run `rebuildTrees(Type)` for each affected class before serving tree writes. The
+database schema is shared by both codecs. A change to a related object that affects a tree's sort through a property
+path also requires reconstruction of the affected tree.
+
+`treeOf(type, property)` returns the associated parent relation. `treePathKey(path)`, `parentTreePath(path)`
+and `treePathDepth(path)` expose the key, parent key and level count for presentation.
