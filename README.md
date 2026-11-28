@@ -30,6 +30,8 @@ and any affected descendants. Use separate path properties for independent hiera
 
 ## Configure MySQL
 
+Storing and maintaining tree paths requires a MySQL data source provided by `@itrocks/mysql`.
+
 The framework automatically enables the [storage events](https://github.com/itrocks-ts/storage-event) supplied
 by the package dependency on the configured data source.
 
@@ -43,7 +45,7 @@ import { rebuildTrees } from '@itrocks/tree-property/mysql'
 await rebuildTrees(Ticket)
 ```
 
-Pass a data source as the second argument when using a source other than the application's main data source.
+Pass another MySQL data source as the second argument to override the application's main data source.
 
 ## Storage and maintenance
 

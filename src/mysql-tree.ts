@@ -24,10 +24,10 @@ import type { Identifier }      from '@itrocks/storage'
 import { storeOf }              from '@itrocks/store'
 import type { TreeConnection }  from './algorithm'
 import type { TreeState }       from './algorithm'
+import { treePathBytes }        from './transformers'
+import { treePathValue }        from './transformers'
 import { materializedPath }     from './tree-property'
-import { treePathBytes }        from './tree-property'
 import { treePathLength }       from './tree-property'
-import { treePathValue }        from './tree-property'
 import type { TreeProperty }    from './tree-property'
 import type { TreeRow }         from './tree-property'
 
@@ -84,7 +84,6 @@ function temporaryPath(index: number, before?: string)
 
 export class MysqlTree
 {
-
 	readonly column:       string
 	readonly order:        Order[]
 	readonly parentColumn: string
@@ -182,11 +181,9 @@ export class MysqlTree
 			throw new RangeError('Circular tree parent relation')
 		}
 		const parentPath = parent ?? ''
-		const parentId   = parent
-			? after.parent
-			: null
-		const previous = await this.neighbor(after, parentId, parentPath, true)
-		const next     = await this.neighbor(after, parentId, parentPath, false)
+		const parentId   = parent ? after.parent : null
+		const previous   = await this.neighbor(after, parentId, parentPath, true)
+		const next       = await this.neighbor(after, parentId, parentPath, false)
 		if (
 			before?.path && (materializedPath.parent(before.path) === parentPath)
 			&& (!previous || (previous < before.path)) && (!next || (next > before.path))
@@ -195,12 +192,8 @@ export class MysqlTree
 		}
 		const path = materializedPath.place(
 			parentPath,
-			previous
-				? materializedPath.position(previous)
-				: undefined,
-			next
-				? materializedPath.position(next)
-				: undefined
+			previous ? materializedPath.position(previous) : undefined,
+			next     ? materializedPath.position(next)     : undefined
 		)
 		if (!path) {
 			return this.rebalance(parentPath, parentId, after.id, before?.path)
@@ -246,10 +239,10 @@ export class MysqlTree
 		}
 		if (!groups.length) return
 		const query = this.query([this.tree.property], {
-			id: notEqual(state.id),
-			[this.parentPath]: parent,
+			id:                   notEqual(state.id),
+			[this.parentPath]:    parent,
 			[this.tree.property]: criteria,
-			[OR]: groups
+			[OR]:                 groups
 		}, { limit: 1, orderBy: order })
 		const [row] = await this.connection.query<RecordRow[]>(query.sql, query.values)
 		return row

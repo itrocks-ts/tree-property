@@ -3,23 +3,19 @@ import type { TreeRow }    from './materialized-path'
 
 interface Bounds
 {
-
 	depth:  number
 	lower:  number
 	parent: number
 	upper:  number
-
 }
 
 export interface Interval
 {
-
 	depth:  number
 	id:     number
 	left:   number
 	parent: number | null
 	right:  number
-
 }
 
 const byteLength = 24

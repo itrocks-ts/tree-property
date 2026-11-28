@@ -8,7 +8,7 @@ import type { TreeState }       from './algorithm'
 import { MysqlTree }            from './mysql-tree'
 import type { Interval }        from './nested-set'
 import { nestedSet }            from './nested-set'
-import { treePathBytes }        from './tree-property'
+import { treePathBytes }        from './transformers'
 
 function translated(column: string, offset: number, length: number)
 {
@@ -163,8 +163,8 @@ export class NestedSetMysqlTree extends MysqlTree
 		// The id and parent ids in the translated descendants are stable.
 		await this.connection.query(
 			`UPDATE ${this.table} SET ${column} = CASE WHEN id = ? THEN ? ELSE`
-			+ ` CONCAT(SUBSTRING(${column}, 1, 1), ${left}, ${right}, SUBSTRING(${column}, 14, 8), ${level}) END`
-			+ ` WHERE ${column} >= ? AND ${column} < ?`,
+				+ ` CONCAT(SUBSTRING(${column}, 1, 1), ${left}, ${right}, SUBSTRING(${column}, 14, 8), ${level}) END`
+				+ ` WHERE ${column} >= ? AND ${column} < ?`,
 			[id, treePathBytes(after), delta, delta, depth, nestedSet.bound(before.left), nestedSet.bound(before.right)]
 		)
 	}
