@@ -1,5 +1,10 @@
 const assert = require('node:assert/strict')
 const test   = require('node:test')
+const { compose } = require('@itrocks/compose')
+
+if (process.env.ITROCKS_MYSQL_DATABASE) {
+	compose(__dirname, { '@itrocks/storage:DataSource': '@itrocks/storage-event' })
+}
 
 const config = {
 	database:   process.env.ITROCKS_MYSQL_DATABASE,
@@ -12,11 +17,11 @@ const config = {
 
 test('uses the remaining sort criteria and id to calculate a path when reads sort by that path', () => {
 	const { bindSqlJoins }           = require('@itrocks/framework/sql-relationships')
-	const { reverse, Sort, sortOf } = require('@itrocks/sort')
-	const { MysqlTree }             = require('../cjs/mysql-tree.js')
-	const { Item }                  = require('./mysql-tree.cjs')
-	const sort                      = sortOf(Item)
-	const tree                      = { parent: 'firstParent', property: 'firstPath' }
+	const { reverse, Sort, sortOf }  = require('@itrocks/sort')
+	const { Item }                   = require('./mysql-tree.cjs')
+	const { MysqlTree }              = require('../cjs/mysql-tree.js')
+	const sort                       = sortOf(Item)
+	const tree                       = { parent: 'firstParent', property: 'firstPath' }
 
 	bindSqlJoins()
 	try {
@@ -37,9 +42,6 @@ test('uses the remaining sort criteria and id to calculate a path when reads sor
 })
 
 test('writes, relocates, deletes and rebuilds two MySQL trees atomically', { skip: !config.database }, async () => {
-	const { compose } = require('@itrocks/compose')
-	compose(__dirname, { '@itrocks/storage:DataSource': '@itrocks/storage-event' })
-
 	const {
 		initPrimitiveTransformers, initStoreSqlTransformers, setStoreSqlDependencies
 	} = require('@itrocks/core-transformers')
@@ -47,10 +49,10 @@ test('writes, relocates, deletes and rebuilds two MySQL trees atomically', { ski
 	const { Mysql }                                      = require('@itrocks/mysql')
 	const { toColumn }                                   = require('@itrocks/rename')
 	const { createDataSource, Sort }                     = require('@itrocks/storage')
-	const { storeDependsOn }                             = require('@itrocks/store')
+	const { Store, storeDependsOn }                      = require('@itrocks/store')
 	const { IGNORE }                                     = require('@itrocks/transformer')
 	const { parentTreePath, treePathDepth, treePathKey } = require('@itrocks/tree-property')
-	const { rebuildTrees }                               = require('@itrocks/tree-property/mysql')
+	const { rebuildTrees }                               = require('@itrocks/tree-property')
 
 	bindSqlProjection()
 	initPrimitiveTransformers()
@@ -58,6 +60,7 @@ test('writes, relocates, deletes and rebuilds two MySQL trees atomically', { ski
 	setStoreSqlDependencies({ ignoreTransformedValue: IGNORE })
 
 	const { Item, table } = require('./mysql-tree.cjs')
+	Store(table)(Item)
 	const db              = createDataSource({ ...config, engine: '@itrocks/mysql' })
 	const adminSource     = new Mysql({ ...config })
 	const admin           = await adminSource.connect()

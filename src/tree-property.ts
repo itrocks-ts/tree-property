@@ -7,6 +7,8 @@ import { Binary }            from '@itrocks/property-type'
 import { Invisible }         from '@itrocks/property-view'
 import { ReadOnly }          from '@itrocks/read-only'
 import { ReflectClass }      from '@itrocks/reflect'
+import { Reverse }           from '@itrocks/sort'
+import { sortOf }            from '@itrocks/sort'
 import { AroundDelete }      from '@itrocks/storage-event'
 import { AroundSave }        from '@itrocks/storage-event'
 import { SkipWrite }         from '@itrocks/store'
@@ -38,6 +40,20 @@ export function parentTreePath(path: string)
 	return (parent === null)
 		? ''
 		: `nested:${parent}`
+}
+
+export function storedTreeOrder(target: ObjectOrType, treePath: string)
+{
+	const order = new Array<{ descending: boolean, path: string }>()
+	for (const property of sortOf(target)) {
+		const path = String(property)
+		if ((path === treePath) || order.some(item => item.path === path)) continue
+		order.push({ path, descending: property instanceof Reverse })
+	}
+	if (!order.some(item => item.path === 'id')) {
+		order.push({ path: 'id', descending: false })
+	}
+	return order
 }
 
 export function Tree(parent: string)
@@ -101,6 +117,11 @@ export function treeProperties<T extends object>(target: ObjectOrType<T>): TreeP
 export { materializedPath } from './materialized-path'
 export { treePathLength }   from './materialized-path'
 export type { TreeRow }     from './materialized-path'
+export { MysqlListSort }    from './mysql-sort'
+export { MysqlSort }        from './mysql-sort'
+export { rebuildTrees }     from './mysql'
+export { treeDelete }
+export { treeSave }
 export { nestedSet }        from './nested-set'
 export { treePathBytes }    from './transformers'
 export { treePathValue }    from './transformers'

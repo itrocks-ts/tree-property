@@ -42,7 +42,7 @@ and unique index from the model. Existing records initially have null paths.
 Use the configured data source to populate or reconstruct the paths after introducing a tree or changing its sort.
 
 ```ts
-import { rebuildTrees } from '@itrocks/tree-property/mysql'
+import { rebuildTrees } from '@itrocks/tree-property'
 
 await rebuildTrees(Ticket)
 ```
@@ -56,11 +56,41 @@ with a 16 KiB page size and a row format supporting 3072-byte keys. MySQL sorts 
 tree order and in descending reverse tree order. Keep the in-memory string opaque.
 
 Use `@Sort('treePath', 'subject')` to read records in tree order by default and order siblings by subject.
-The adapter skips the path it is calculating and uses the remaining class sort criteria, with the row id to break ties.
+The storage adapter skips the path it is calculating and uses the remaining class sort criteria, with the row id
+to break ties.
 A branch move updates affected descendants.
 A cooperative lock on the store coordinates writers, and the transaction publishes the updated
 paths together. If deletion leaves dangling parent references under the normal persistence rules, those objects
 are shown in root order while their stored parent references are preserved.
+
+### Sort siblings at read time
+
+To enable dynamic sorting in an it.rocks application using MySQL, add this composition to `config.yaml`.
+
+```yaml
+compose:
+  '@itrocks/sql-build:ProjectionSort': '@itrocks/tree-property:MysqlSort'
+  '@itrocks/tree-list:TreeListSort': '@itrocks/tree-property:MysqlListSort'
+```
+
+The second entry passes all requested list criteria to the query. Include it when the application uses
+`@itrocks/tree-list`.
+The default configuration reads the indexed stored paths. The optional composition computes new positions at read time
+and preserves each tree criterion's position in the requested order. Following criteria set the order of siblings.
+Missing `@Representative` fields are appended in declaration order before the identity tie-breaker, even when the
+request already has secondary criteria. For example, `description DESC, treePath, number DESC` on a class with
+`@Representative('number', 'subject')` orders by description first, followed by the calculated tree key, number,
+subject and identity. The explicitly chosen direction of `number` is preserved.
+
+When the requested sibling criteria, directions and identity tie-breaker match the stored order, the query sorts
+directly on the stored path. Rebuild the paths after changing the class sort criteria so they reflect that order.
+
+In a list, select a sibling criterion and then select the tree column. The query calculates the order before paging,
+so changing the list order requires no path rebuild. Reversing the tree column puts descendants before their parents
+and preserves the direction of the sibling criteria.
+
+Dynamic sorting uses MySQL's `utf8mb4_0900_bin` collation to compare complete paths without increasing the session's
+`max_sort_length`. This collation is available in MySQL 8.0.17 and later.
 
 ## Select the storage algorithm
 

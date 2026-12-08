@@ -2,8 +2,6 @@ import { baseType }             from '@itrocks/class-type'
 import type { Type }            from '@itrocks/class-type'
 import { ReflectProperty }      from '@itrocks/reflect'
 import { toColumn }             from '@itrocks/rename'
-import { Reverse }              from '@itrocks/sort'
-import { sortOf }               from '@itrocks/sort'
 import type { ProjectionQuery } from '@itrocks/sql-build'
 import { Select }               from '@itrocks/sql-build'
 import type { SelectOptions }   from '@itrocks/sql-build'
@@ -27,11 +25,11 @@ import type { TreeState }       from './algorithm'
 import { treePathBytes }        from './transformers'
 import { treePathValue }        from './transformers'
 import { materializedPath }     from './tree-property'
+import { storedTreeOrder }      from './tree-property'
 import { treePathLength }       from './tree-property'
 import type { TreeProperty }    from './tree-property'
 import type { TreeRow }         from './tree-property'
 
-type Order     = { descending: boolean, path: string }
 type RecordRow = Record<string, unknown>
 
 const shortTemporaryPaths = ['!', '?']
@@ -85,7 +83,7 @@ function temporaryPath(index: number, before?: string)
 export class MysqlTree
 {
 	readonly column:       string
-	readonly order:        Order[]
+	readonly order:        ReturnType<typeof storedTreeOrder>
 	readonly parentColumn: string
 	readonly parentPath:   string
 	readonly sortColumns:  string[]
@@ -99,18 +97,10 @@ export class MysqlTree
 			throw new TypeError('A tree parent must reference the same stored class as its child')
 		}
 		this.column       = quote(toColumn(tree.property))
-		this.order        = []
+		this.order        = storedTreeOrder(type, tree.property)
 		this.parentColumn = quote(toColumn(`${tree.parent}Id`))
 		this.parentPath   = `${tree.parent}.id`
 		this.table        = quote(table)
-		for (const property of sortOf(type)) {
-			const path = String(property)
-			if ((path === tree.property) || this.order.some(order => order.path === path)) continue
-			this.order.push({ path, descending: property instanceof Reverse })
-		}
-		if (!this.order.some(order => order.path === 'id')) {
-			this.order.push({ path: 'id', descending: false })
-		}
 		const paths = this.order.map(item => item.path)
 		const query = this.query(paths)
 

@@ -5,6 +5,7 @@
 	},
 	"dependencies": {
 		"@itrocks/class-type": "latest",
+		"@itrocks/class-view": "latest",
 		"@itrocks/decorator": "latest",
 		"@itrocks/length": "latest",
 		"@itrocks/property-type": "latest",
@@ -24,7 +25,6 @@
 	"description": "Maintains indexed tree data for recursive business object relationships",
 	"devDependencies": {
 		"@itrocks/class-file": "latest",
-		"@itrocks/class-view": "latest",
 		"@itrocks/compose": "latest",
 		"@itrocks/core-transformers": "latest",
 		"@itrocks/framework": "latest",
@@ -35,10 +35,7 @@
 	"engines": {
 		"node": ">=24"
 	},
-	"exports": {
-		".": "./cjs/tree-property.js",
-		"./mysql": "./cjs/mysql.js"
-	},
+	"exports": "./cjs/tree-property.js",
 	"files": [
 		"LICENSE",
 		"README.md",
@@ -66,7 +63,7 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
+		"test": "npm run build && node --test test/*.test.js"
 	},
-	"version": "0.2.1"
+	"version": "0.3.0"
 }
