@@ -55,7 +55,9 @@ MySQL stores tree data in a nullable indexed `VARBINARY(3000)` column. This inde
 with a 16 KiB page size and a row format supporting 3072-byte keys. MySQL sorts the stored bytes in ascending
 tree order and in descending reverse tree order. Keep the in-memory string opaque.
 
-The adapter uses class sort metadata and the row id to break ties. A branch move updates affected descendants.
+Use `@Sort('treePath', 'subject')` to read records in tree order by default and order siblings by subject.
+The adapter skips the path it is calculating and uses the remaining class sort criteria, with the row id to break ties.
+A branch move updates affected descendants.
 A cooperative lock on the store coordinates writers, and the transaction publishes the updated
 paths together. If deletion leaves dangling parent references under the normal persistence rules, those objects
 are shown in root order while their stored parent references are preserved.

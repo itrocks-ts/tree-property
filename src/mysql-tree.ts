@@ -105,14 +105,11 @@ export class MysqlTree
 		this.table        = quote(table)
 		for (const property of sortOf(type)) {
 			const path = String(property)
-			if (this.order.some(order => order.path === path)) continue
+			if ((path === tree.property) || this.order.some(order => order.path === path)) continue
 			this.order.push({ path, descending: property instanceof Reverse })
 		}
 		if (!this.order.some(order => order.path === 'id')) {
 			this.order.push({ path: 'id', descending: false })
-		}
-		if (this.order.some(order => order.path === tree.property)) {
-			throw new TypeError('A tree cannot be ordered by its own materialized path')
 		}
 		const paths = this.order.map(item => item.path)
 		const query = this.query(paths)

@@ -10,6 +10,32 @@ const config = {
 	user:       process.env.ITROCKS_MYSQL_USER
 }
 
+test('uses the remaining sort criteria and id to calculate a path when reads sort by that path', () => {
+	const { bindSqlJoins }           = require('@itrocks/framework/sql-relationships')
+	const { reverse, Sort, sortOf } = require('@itrocks/sort')
+	const { MysqlTree }             = require('../cjs/mysql-tree.js')
+	const { Item }                  = require('./mysql-tree.cjs')
+	const sort                      = sortOf(Item)
+	const tree                      = { parent: 'firstParent', property: 'firstPath' }
+
+	bindSqlJoins()
+	try {
+		Sort('firstPath', reverse('day'), 'name')(Item)
+		assert.deepEqual(new MysqlTree({}, Item, tree).order, [
+			{ path: 'day', descending: true },
+			{ path: 'name', descending: false },
+			{ path: 'id', descending: false }
+		])
+		assert.deepEqual(sortOf(Item).map(String), ['firstPath', 'day', 'name'])
+
+		Sort(reverse('firstPath'))(Item)
+		assert.deepEqual(new MysqlTree({}, Item, tree).order, [{ path: 'id', descending: false }])
+	}
+	finally {
+		Sort(...sort)(Item)
+	}
+})
+
 test('writes, relocates, deletes and rebuilds two MySQL trees atomically', { skip: !config.database }, async () => {
 	const { compose } = require('@itrocks/compose')
 	compose(__dirname, { '@itrocks/storage:DataSource': '@itrocks/storage-event' })
