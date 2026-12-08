@@ -25,6 +25,8 @@ export class Ticket
 ```
 
 Use the optional `Binary` type for the calculated property and give `Tree` the name of an explicit parent relation.
+The path uses [`@ReadOnly()`](https://github.com/itrocks-ts/read-only) to ignore submitted values by default.
+The standard edit and detail views omit the path property. Lists can render it as a hierarchy with `@itrocks/tree-list`.
 Assigning the parent changes the object in memory. Saving it through the MySQL data source updates the path
 and any affected descendants. Use separate path properties for independent hierarchies.
 

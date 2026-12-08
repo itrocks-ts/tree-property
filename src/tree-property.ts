@@ -1,21 +1,23 @@
-import type { ObjectOrType }   from '@itrocks/class-type'
-import { constructorOf }       from '@itrocks/class-type'
-import { decorate }            from '@itrocks/decorator/property'
-import { decoratorOf }         from '@itrocks/decorator/property'
-import { Length }              from '@itrocks/length'
-import { Binary }              from '@itrocks/property-type'
-import { ReflectClass }        from '@itrocks/reflect'
-import { AroundDelete }        from '@itrocks/storage-event'
-import { AroundSave }          from '@itrocks/storage-event'
-import { SkipWrite }           from '@itrocks/store'
-import { Unique }              from '@itrocks/unique'
-import { materializedPath }    from './materialized-path'
-import { treePathLength }      from './materialized-path'
-import { treeDelete }          from './mysql'
-import { treeSave }            from './mysql'
-import { isNestedSet }         from './nested-set'
-import { nestedSet }           from './nested-set'
-import { setTreeTransformers } from './transformers'
+import type { ObjectOrType } from '@itrocks/class-type'
+import { constructorOf }     from '@itrocks/class-type'
+import { decorate }          from '@itrocks/decorator/property'
+import { decoratorOf }       from '@itrocks/decorator/property'
+import { Length }            from '@itrocks/length'
+import { Binary }            from '@itrocks/property-type'
+import { Invisible }         from '@itrocks/property-view'
+import { ReadOnly }          from '@itrocks/read-only'
+import { ReflectClass }      from '@itrocks/reflect'
+import { AroundDelete }      from '@itrocks/storage-event'
+import { AroundSave }        from '@itrocks/storage-event'
+import { SkipWrite }         from '@itrocks/store'
+import { HTML }              from '@itrocks/transformer'
+import { Unique }            from '@itrocks/unique'
+import { materializedPath }  from './materialized-path'
+import { treePathLength }    from './materialized-path'
+import { treeDelete }        from './mysql'
+import { treeSave }          from './mysql'
+import { isNestedSet }       from './nested-set'
+import { nestedSet }         from './nested-set'
 
 export interface TreeProperty
 {
@@ -48,13 +50,16 @@ export function Tree(parent: string)
 			throw new TypeError('A tree property must differ from its parent relation')
 		}
 		decorate<T>(tree, parent)(target, property)
-		Length<T>(treePathLength)(target, property)
-		SkipWrite<T>()(target, property)
+
 		const type = constructorOf(target)
 		AroundDelete(treeDelete)(type)
 		AroundSave(treeSave)(type)
+
+		Invisible<T>({ formats: [HTML], exceptInList: true })(target, property)
+		Length<T>(treePathLength)(target, property)
+		ReadOnly<T>()(target, property)
+		SkipWrite<T>()(target, property)
 		Unique<T>()(target, property)
-		setTreeTransformers(target, property)
 	}
 }
 

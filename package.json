@@ -8,6 +8,8 @@
 		"@itrocks/decorator": "latest",
 		"@itrocks/length": "latest",
 		"@itrocks/property-type": "latest",
+		"@itrocks/property-view": "latest",
+		"@itrocks/read-only": "latest",
 		"@itrocks/reflect": "latest",
 		"@itrocks/rename": "latest",
 		"@itrocks/sort": "latest",
@@ -66,5 +68,5 @@
 		"build": "tsc",
 		"test": "npm run build && node --test --test-isolation=none test/*.test.js"
 	},
-	"version": "0.1.1"
+	"version": "0.2.0"
 }
