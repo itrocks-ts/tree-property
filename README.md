@@ -32,12 +32,33 @@ and any affected descendants. Use separate path properties for independent hiera
 
 Use `@Tree('parent', true)` to keep a user-defined sibling order in that tree. New records and records that change
 parent go after the destination parent's existing children. The tree column reads the stored path in this mode.
-The second argument defaults to `false` for automatic order.
+The manual order argument defaults to `false` for automatic order.
 
 `moveTree(Type, treeProperty, id, targetId, position, source?, authorize?)` moves an existing branch. Position is
 `'child'`, `'before'` or `'after'`. A sibling position takes the target's parent and places the branch relative to
 the target in manual mode. The optional asynchronous `authorize(parentId)` callback runs inside the transaction
 before the write. It receives `null` for the root group.
+
+### Highlight nodes in tree lists
+
+Give `@Tree` a property to mark nodes in the tree column rendered by `@itrocks/tree-list`.
+With `@Tree('parent', 'outlineRole')`, the column uses its default highlight when `outlineRole` has a value.
+An optional appearance can be a CSS class, a CSS style or a callback that returns either.
+The callback receives the marked property's value. A string containing `:` is an inline style.
+
+```ts
+@Tree('parent', 'outlineRole', 'project')
+@Tree('parent', 'outlineRole', 'color: red; font-weight: bold;')
+@Tree('parent', 'outlineRole', role => `color: ${role.color}; font-weight: bold;`)
+```
+
+To combine highlighting with manual order, place the boolean just after the parent property or at the end.
+The two forms below are equivalent.
+
+```ts
+@Tree('parent', true, 'outlineRole', 'project')
+@Tree('parent', 'outlineRole', 'project', true)
+```
 
 ## Configure MySQL
 
@@ -115,5 +136,7 @@ restart the application, and run `rebuildTrees(Type)` for each affected class be
 database schema is shared by both codecs. A change to a related object that affects a tree's sort through a property
 path also requires reconstruction of the affected tree.
 
-`treeOf(type, property)` returns the associated parent relation. `treePathKey(path)`, `parentTreePath(path)`
-and `treePathDepth(path)` expose the key, parent key and level count for presentation.
+`treeOf(type, property)` returns the associated parent relation. `treeHighlightOf(type, property)` returns the
+highlight property and its optional appearance, or `undefined` when highlighting is absent.
+`treePathKey(path)`, `parentTreePath(path)` and `treePathDepth(path)` expose the key, parent key and level count
+for presentation.

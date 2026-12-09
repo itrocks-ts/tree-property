@@ -22,17 +22,26 @@ import { treeSave }          from './mysql'
 import { isNestedSet }       from './nested-set'
 import { nestedSet }         from './nested-set'
 
+type TreeAppearance<Value = unknown> = string | ((value: Value) => string)
+type TreeDecorator = <T extends object>(target: T, property: Extract<keyof T, string | symbol>) => void
+type TreeHighlightDecorator<Node extends object> = (target: Node, property: Extract<keyof Node, string | symbol>) => void
+
+export interface TreeHighlight
+{
+	appearance?: TreeAppearance
+	property:    string
+}
+
 export interface TreeProperty
 {
-
 	manualOrder?: boolean
 	parent:       string
 	property:     string
-
 }
 
 const manualTreeOrder = Symbol('manualTreeOrder')
 const tree            = Symbol('tree')
+const treeHighlight   = Symbol('treeHighlight')
 
 export function defaultManualTreeOrder(target: ObjectOrType, treePath: string)
 {
@@ -81,8 +90,42 @@ export function storedTreeOrder(target: ObjectOrType, treePath: string)
 	return order
 }
 
-export function Tree(parent: string, manualOrder = false)
+export function Tree(parent: string, manualOrder?: boolean): TreeDecorator
+export function Tree(parent: string, highlightProperty: string, manualOrder?: boolean): TreeDecorator
+export function Tree<Node extends object, Marker extends keyof Node & string>(
+	parent:            string,
+	highlightProperty: Marker,
+	appearance:        TreeAppearance<NonNullable<Node[Marker]>> | undefined,
+	manualOrder?:      boolean
+): TreeHighlightDecorator<Node>
+export function Tree<Node extends object, Marker extends keyof Node & string>(
+	parent:            string,
+	manualOrder:       boolean,
+	highlightProperty: Marker,
+	appearance?:       TreeAppearance<NonNullable<Node[Marker]>>
+): TreeHighlightDecorator<Node>
+export function Tree<Value>(
+	parent: string, highlightProperty: string, appearance: TreeAppearance<Value> | undefined, manualOrder?: boolean
+): TreeDecorator
+export function Tree<Value>(
+	parent: string, manualOrder: boolean, highlightProperty: string, appearance?: TreeAppearance<Value>
+): TreeDecorator
+export function Tree<Value>(
+	parent:                        string,
+	orderOrHighlight:              boolean | string = false,
+	highlightOrAppearanceOrOrder?: TreeAppearance<Value> | boolean,
+	appearanceOrOrder?:            TreeAppearance<Value> | boolean
+): TreeDecorator
 {
+	const leadingOrder      = typeof orderOrHighlight === 'boolean'
+	const highlightProperty = leadingOrder ? highlightOrAppearanceOrOrder : orderOrHighlight
+	const appearance        = leadingOrder ? appearanceOrOrder            : highlightOrAppearanceOrOrder
+	const manualOrder       = leadingOrder ? orderOrHighlight : ((appearance === true) || (appearanceOrOrder === true))
+
+	const highlight = (typeof highlightProperty === 'string')
+		? { appearance: (typeof appearance === 'boolean') ? undefined : appearance, property: highlightProperty }
+		: undefined
+
 	return <T extends object>(target: T, property: Extract<keyof T, string | symbol>) => {
 		if (typeof property !== 'string') {
 			throw new TypeError('A tree property must have a string name')
@@ -92,6 +135,7 @@ export function Tree(parent: string, manualOrder = false)
 		}
 		decorate<T>(tree, parent)(target, property)
 		decorate<T>(manualTreeOrder, manualOrder)(target, property)
+		decorate<T>(treeHighlight, highlight)(target, property)
 
 		const type = constructorOf(target)
 		AroundDelete(treeDelete)(type)
@@ -103,6 +147,11 @@ export function Tree(parent: string, manualOrder = false)
 		SkipWrite<T>()(target, property)
 		Unique<T>()(target, property)
 	}
+}
+
+export function treeHighlightOf<T extends object>(target: ObjectOrType<T>, property: string): TreeHighlight | undefined
+{
+	return decoratorOf<TreeHighlight | undefined, T>(target, property as keyof T, treeHighlight)
 }
 
 export function treeOf<T extends object>(target: ObjectOrType<T>, property: string): string | undefined
