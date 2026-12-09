@@ -52,7 +52,8 @@ test('writes, relocates, deletes and rebuilds two MySQL trees atomically', { ski
 	const { Store, storeDependsOn }                      = require('@itrocks/store')
 	const { IGNORE }                                     = require('@itrocks/transformer')
 	const { parentTreePath, treePathDepth, treePathKey } = require('@itrocks/tree-property')
-	const { rebuildTrees }                               = require('@itrocks/tree-property')
+	const { moveTree, rebuildTrees, Tree }               = require('@itrocks/tree-property')
+	const { Sort: DefaultSort, sortOf }                  = require('@itrocks/sort')
 
 	bindSqlProjection()
 	initPrimitiveTransformers()
@@ -186,6 +187,61 @@ second_path VARBINARY(3000) DEFAULT NULL UNIQUE
 		await checkParent(right, a)
 		assert.ok((await names()).includes('Parallel left'))
 		assert.ok((await names()).includes('Parallel right'))
+
+		const originalSort = sortOf(Item)
+		const childNames   = async parent => (await ordered())
+			.filter(row => String(row.firstParentId) === String(parent.id))
+			.map(row => row.name)
+		const grandchild   = await save({ firstParent: right, name: 'Grandchild' })
+		DefaultSort('firstPath')(Item)
+		Tree('firstParent', true)(Item.prototype, 'firstPath')
+		try {
+			await rebuildTrees(Item, db, { initializeManualOrder: true })
+			assert.deepEqual(await childNames(a), ['C', 'Parallel left', 'Parallel right'])
+			const last = await save({ firstParent: a, name: 'Append' })
+			assert.deepEqual(await childNames(a), ['C', 'Parallel left', 'Parallel right', 'Append'])
+
+			await moveTree(Item, 'firstPath', right.id, left.id, 'before', db, async parent => {
+				assert.equal(String(parent), String(a.id))
+			})
+			assert.deepEqual(await childNames(a), ['C', 'Parallel right', 'Parallel left', 'Append'])
+			await checkParent(grandchild, right)
+			await moveTree(Item, 'firstPath', right.id, last.id, 'after', db)
+			assert.deepEqual(await childNames(a), ['C', 'Parallel left', 'Append', 'Parallel right'])
+			left.name = '# Renamed'
+			await db.save(left)
+			await rebuildTrees(Item, db)
+			assert.deepEqual(await childNames(a), ['C', '# Renamed', 'Append', 'Parallel right'])
+
+			await assert.rejects(
+				moveTree(Item, 'firstPath', right.id, grandchild.id, 'child', db), /Circular tree parent relation/
+			)
+			await assert.rejects(
+				moveTree(Item, 'firstPath', right.id, z.id, 'child', db, async () => { throw new Error('Forbidden') }),
+				/Forbidden/
+			)
+			await checkParent(right, a)
+			await moveTree(Item, 'firstPath', right.id, z.id, 'child', db)
+			await checkParent(right, z)
+			await checkParent(grandchild, right)
+			await moveTree(Item, 'firstPath', right.id, z.id, 'after', db)
+			await checkParent(right, undefined)
+			await checkParent(grandchild, right)
+
+			const beforeRebalance = (await db.read(Item, left.id)).firstPath
+			const inserted        = []
+			for (let index = 0; index < 32; index ++) {
+				const entry = await save({ firstParent: a, name: `Manual ${index}` })
+				inserted.unshift(entry.name)
+				await moveTree(Item, 'firstPath', entry.id, left.id, 'after', db)
+			}
+			assert.notEqual((await db.read(Item, left.id)).firstPath, beforeRebalance)
+			assert.deepEqual(await childNames(a), ['C', '# Renamed', ...inserted, 'Append'])
+		}
+		finally {
+			DefaultSort(...originalSort)(Item)
+			Tree('firstParent')(Item.prototype, 'firstPath')
+		}
 	}
 	finally {
 		await db.close()

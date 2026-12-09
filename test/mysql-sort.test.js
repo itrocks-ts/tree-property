@@ -12,6 +12,7 @@ const { Mysql } = require('@itrocks/mysql')
 const { reverse } = require('@itrocks/sort')
 const { Select } = require('@itrocks/sql-build')
 const { Limit, Sort } = require('@itrocks/storage')
+const { Tree } = require('@itrocks/tree-property')
 const { Item, table } = require('./mysql-tree.cjs')
 
 const config = {
@@ -36,6 +37,20 @@ WHERE \`t0\`.\`name\` = ?
 ORDER BY \`t0\`.\`name\` DESC, \`t0\`.\`id\` ASC
 LIMIT ?`)
 	assert.deepEqual(query.values, ['B', 5])
+})
+
+test('manual tree sorting uses the indexed path even with representative and secondary fields', () => {
+	Tree('firstParent', true)(Item.prototype, 'firstPath')
+	try {
+		const query = new Select(Item, ['name'], {}, { orderBy: [
+			{ path: 'firstPath', descending: true }, { path: 'comment' }
+		] }).buildProjection()
+		assert.match(query.sql, /^SELECT /)
+		assert.match(query.sql, /ORDER BY `t0`\.`first_path` DESC, `t0`\.`comment` ASC, `t0`\.`id` ASC$/)
+	}
+	finally {
+		Tree('firstParent')(Item.prototype, 'firstPath')
+	}
 })
 
 test('a tree sort matching the stored order uses the ordinary projection', () => {

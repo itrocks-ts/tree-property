@@ -1,39 +1,63 @@
-import { baseType }             from '@itrocks/class-type'
-import type { Type }            from '@itrocks/class-type'
-import { ReflectProperty }      from '@itrocks/reflect'
-import { toColumn }             from '@itrocks/rename'
-import type { ProjectionQuery } from '@itrocks/sql-build'
-import { Select }               from '@itrocks/sql-build'
-import type { SelectOptions }   from '@itrocks/sql-build'
-import type { WhereConditions } from '@itrocks/sql-build'
-import { and }                  from '@itrocks/sql-functions'
-import { equal }                from '@itrocks/sql-functions'
-import { greater }              from '@itrocks/sql-functions'
-import { isNotNull }            from '@itrocks/sql-functions'
-import { isNull }               from '@itrocks/sql-functions'
-import { less }                 from '@itrocks/sql-functions'
-import { like }                 from '@itrocks/sql-functions'
-import { notEqual }             from '@itrocks/sql-functions'
-import { notLike }              from '@itrocks/sql-functions'
-import { OR }                   from '@itrocks/sql-functions'
-import { or }                   from '@itrocks/sql-functions'
-import type { SqlFunction }     from '@itrocks/sql-functions'
-import type { Identifier }      from '@itrocks/storage'
-import { storeOf }              from '@itrocks/store'
-import type { TreeConnection }  from './algorithm'
-import type { TreeState }       from './algorithm'
-import { treePathBytes }        from './transformers'
-import { treePathValue }        from './transformers'
-import { materializedPath }     from './tree-property'
-import { storedTreeOrder }      from './tree-property'
-import { treePathLength }       from './tree-property'
-import type { TreeProperty }    from './tree-property'
-import type { TreeRow }         from './tree-property'
+import { baseType }               from '@itrocks/class-type'
+import type { Type }              from '@itrocks/class-type'
+import { ReflectProperty }        from '@itrocks/reflect'
+import { toColumn }               from '@itrocks/rename'
+import type { ProjectionQuery }   from '@itrocks/sql-build'
+import { Select }                 from '@itrocks/sql-build'
+import type { SelectOptions }     from '@itrocks/sql-build'
+import type { WhereConditions }   from '@itrocks/sql-build'
+import { and }                    from '@itrocks/sql-functions'
+import { equal }                  from '@itrocks/sql-functions'
+import { greater }                from '@itrocks/sql-functions'
+import { isNotNull }              from '@itrocks/sql-functions'
+import { isNull }                 from '@itrocks/sql-functions'
+import { less }                   from '@itrocks/sql-functions'
+import { like }                   from '@itrocks/sql-functions'
+import { notEqual }               from '@itrocks/sql-functions'
+import { notLike }                from '@itrocks/sql-functions'
+import { OR }                     from '@itrocks/sql-functions'
+import { or }                     from '@itrocks/sql-functions'
+import type { SqlFunction }       from '@itrocks/sql-functions'
+import type { Identifier }        from '@itrocks/storage'
+import { storeOf }                from '@itrocks/store'
+import type { TreeConnection }    from './algorithm'
+import type { TreePlacement }     from './algorithm'
+import type { TreeState }         from './algorithm'
+import { treePathBytes }          from './transformers'
+import { treePathValue }          from './transformers'
+import { defaultManualTreeOrder } from './tree-property'
+import { materializedPath }       from './tree-property'
+import { storedTreeOrder }        from './tree-property'
+import { treePathLength }         from './tree-property'
+import type { TreeProperty }      from './tree-property'
+import type { TreeRow }           from './tree-property'
 
 type RecordRow = Record<string, unknown>
 
 const shortTemporaryPaths = ['!', '?']
 const threeBytePrefixes   = ['+', '%', '_', '\\']
+
+export function placeTreeRow<Row>(
+	rows: Row[], id: Identifier, identify: (row: Row) => Identifier, placement?: TreePlacement
+)
+{
+	const source = rows.findIndex(row => String(identify(row)) === String(id))
+	if (source < 0) {
+		throw new RangeError('Tree record is absent from its sibling group')
+	}
+	const [row] = rows.splice(source, 1)
+	if (!placement || (placement.position === 'child')) {
+		rows.push(row)
+		return rows.length - 1
+	}
+	const sibling = rows.findIndex(row => String(identify(row)) === String(placement.sibling))
+	if (sibling < 0) {
+		throw new RangeError('Tree sibling is absent from its sibling group')
+	}
+	const index = sibling + Number(placement.position === 'after')
+	rows.splice(index, 0, row)
+	return index
+}
 
 function prefixEnd(path: Buffer)
 {
@@ -97,7 +121,7 @@ export class MysqlTree
 			throw new TypeError('A tree parent must reference the same stored class as its child')
 		}
 		this.column       = quote(toColumn(tree.property))
-		this.order        = storedTreeOrder(type, tree.property)
+		this.order        = tree.manualOrder ? [] : storedTreeOrder(type, tree.property)
 		this.parentColumn = quote(toColumn(`${tree.parent}Id`))
 		this.parentPath   = `${tree.parent}.id`
 		this.table        = quote(table)
@@ -159,9 +183,44 @@ export class MysqlTree
 		return rows.map(row => row.id)
 	}
 
-	async move(before: TreeState | undefined, after: TreeState, reclassify = false): Promise<string>
+	protected async manualNeighbors(
+		state: TreeState, parent: Identifier | null, criteria: SqlFunction, placement?: TreePlacement
+	): Promise<readonly [previous: string | undefined, next: string | undefined]>
 	{
-		const unchanged = this.unchangedPath(before, after, reclassify)
+		const neighbor = async (previous: boolean, siblingPath?: string) => {
+			const limit = (siblingPath === undefined)
+				? criteria
+				: and(criteria, previous ? less(treePathBytes(siblingPath)) : greater(treePathBytes(siblingPath)))
+			const query = this.query([this.tree.property], {
+				id:                   notEqual(state.id),
+				[this.parentPath]:    parent,
+				[this.tree.property]: limit
+			}, { limit: 1, orderBy: [{ path: this.tree.property, descending: previous }] })
+			const [row] = await this.connection.query<RecordRow[]>(query.sql, query.values)
+			return row ? treePathValue(this.value(query, row, this.tree.property)) : undefined
+		}
+		if (!placement || (placement.position === 'child')) {
+			return [await neighbor(true), undefined]
+		}
+		const query = this.query([this.tree.property], {
+			id:                   placement.sibling,
+			[this.parentPath]:    parent,
+			[this.tree.property]: criteria
+		})
+		const [row] = await this.connection.query<RecordRow[]>(query.sql, query.values)
+		const path  = row ? treePathValue(this.value(query, row, this.tree.property)) : undefined
+		if (!path) {
+			throw new RangeError('Tree sibling is absent from its sibling group')
+		}
+		return (placement.position === 'before')
+			? [await neighbor(true, path), path]
+			: [path, await neighbor(false, path)]
+	}
+
+	async move(before: TreeState | undefined, after: TreeState, reclassify = false, placement?: TreePlacement)
+		: Promise<string>
+	{
+		const unchanged = this.unchangedPath(before, after, reclassify || !!placement)
 		if (unchanged) return unchanged
 		const parent = await this.parentStoredPath(before, after)
 		if (before?.path && parent?.startsWith(before.path)) {
@@ -169,8 +228,16 @@ export class MysqlTree
 		}
 		const parentPath = parent ?? ''
 		const parentId   = parent ? after.parent : null
-		const previous   = await this.neighbor(after, parentId, parentPath, true)
-		const next       = await this.neighbor(after, parentId, parentPath, false)
+		const { compact, pattern } = materializedPath.childPaths(parentPath)
+		const criteria = or(
+			equal(treePathBytes(compact)), and(like(treePathBytes(pattern)), notLike(treePathBytes(`${compact}%`)))
+		)
+		const [previous, next] = this.tree.manualOrder
+			? await this.manualNeighbors(after, parentId, criteria, placement)
+			: [
+				await this.orderedNeighbor(after, parentId, true,  criteria),
+				await this.orderedNeighbor(after, parentId, false, criteria)
+			]
 		if (
 			before?.path && (materializedPath.parent(before.path) === parentPath)
 			&& (!previous || (previous < before.path)) && (!next || (next > before.path))
@@ -183,21 +250,10 @@ export class MysqlTree
 			next     ? materializedPath.position(next)     : undefined
 		)
 		if (!path) {
-			return this.rebalance(parentPath, parentId, after.id, before?.path)
+			return this.rebalance(parentPath, parentId, after.id, before?.path, placement)
 		}
 		await this.assign(after.id, before?.path, path)
 		return path
-	}
-
-	private async neighbor(state: TreeState, parent: Identifier | null, parentPath: string, previous: boolean)
-	{
-		const { compact, pattern } = materializedPath.childPaths(parentPath)
-		return this.orderedNeighbor(
-			state,
-			parent,
-			previous,
-			or(equal(treePathBytes(compact)), and(like(treePathBytes(pattern)), notLike(treePathBytes(`${compact}%`))))
-		)
 	}
 
 	protected async orderedNeighbor(state: TreeState, parent: Identifier | null, previous: boolean, criteria: SqlFunction)
@@ -271,11 +327,17 @@ export class MysqlTree
 		return new Select<Type, ReflectProperty<any>>(this.type, [...new Set(paths)], where, options).buildProjection()
 	}
 
-	private async rebalance(parentPath: string, parent: Identifier | null, id: Identifier, before?: string)
+	private async rebalance(
+		parentPath: string, parent: Identifier | null, id: Identifier, before?: string, placement?: TreePlacement
+	)
 	{
-		const query = this.query([this.tree.property], { [this.parentPath]: parent }, { orderBy: this.order })
+		const order = this.tree.manualOrder ? [{ path: this.tree.property }] : this.order
+		const query = this.query([this.tree.property], { [this.parentPath]: parent }, { orderBy: order })
 		const rows  = await this.connection.query<RecordRow[]>(query.sql, query.values)
-		const index = rows.findIndex(row => String(row[query.rootIdentityAlias]) === String(id))
+		const rowId = (row: RecordRow) => row[query.rootIdentityAlias] as Identifier
+		const index = this.tree.manualOrder
+			? placeTreeRow(rows, id, rowId, placement)
+			: rows.findIndex(row => String(rowId(row)) === String(id))
 		const paths = materializedPath.distribute(parentPath, rows.length)
 		if (index < 0) {
 			throw new Error('Tree record is absent from its sibling group')
@@ -321,9 +383,9 @@ export class MysqlTree
 		return paths[index]
 	}
 
-	async rebuild()
+	async rebuild(initializeManualOrder = false)
 	{
-		const rows = await this.rowsForRebuild()
+		const rows = await this.rowsForRebuild({}, initializeManualOrder)
 		await this.writePaths(materializedPath.rebuild(rows), true)
 	}
 
@@ -332,11 +394,23 @@ export class MysqlTree
 		return this.connection.query(`UPDATE ${this.table} SET ${this.column} = ? WHERE id = ?`, [treePathBytes(path), id])
 	}
 
-	protected async rowsForRebuild(where: WhereConditions = {})
+	protected async rowsForRebuild(where: WhereConditions = {}, initializeManualOrder = false)
 	{
-		const query = this.query([this.parentPath], where, { orderBy: this.order })
-		const rows  = await this.connection.query<RecordRow[]>(query.sql, query.values)
-		return rows.map(row => ({
+		const path  = this.tree.property
+		const order = this.tree.manualOrder
+			? defaultManualTreeOrder(this.type, path)
+			: this.order
+		const paths = [this.parentPath]
+		const preserveManualOrder = this.tree.manualOrder && !initializeManualOrder
+		if (preserveManualOrder) {
+			paths.push(path)
+			order.unshift({ path, descending: false })
+		}
+		const query    = this.query(paths, where, { orderBy: order })
+		const rows     = await this.connection.query<RecordRow[]>(query.sql, query.values)
+		const existing = preserveManualOrder ? rows.filter(row => this.value(query, row, path) !== null) : rows
+		const missing  = preserveManualOrder ? rows.filter(row => this.value(query, row, path) === null) : []
+		return [...existing, ...missing].map(row => ({
 			id:     row[query.rootIdentityAlias],
 			parent: this.value(query, row, this.parentPath)
 		}) as TreeRow)
@@ -376,7 +450,7 @@ export class MysqlTree
 	{
 		if (
 			before?.path && !reclassify && (before.parent === after.parent)
-			&& before.values.every((value, index) => sameValue(value, after.values[index]))
+			&& (this.tree.manualOrder || before.values.every((value, index) => sameValue(value, after.values[index])))
 		) {
 			return before.path
 		}

@@ -12,9 +12,12 @@ import type { SearchType }          from '@itrocks/storage'
 import type { AroundDeleteContext } from '@itrocks/storage-event'
 import type { AroundSaveContext }   from '@itrocks/storage-event'
 import type { TreeConnection }      from './algorithm'
+import type { TreePlacement }       from './algorithm'
 import { TreeStorage }              from './algorithm'
 import type { TreeProperty }        from './tree-property'
 import { treeProperties }           from './tree-property'
+
+export type TreeDropPosition = TreePlacement['position']
 
 interface TreeSource extends DataSource
 {
@@ -30,6 +33,12 @@ interface TreeSource extends DataSource
 
 }
 
+const pendingMoves = new WeakMap<object, {
+	parent:     Identifier | null,
+	placement?: TreePlacement,
+	property:   string
+}>()
+
 function assertNoObjectCycle(object: object, trees: readonly TreeProperty[])
 {
 	for (const { parent } of trees) {
@@ -43,6 +52,55 @@ function assertNoObjectCycle(object: object, trees: readonly TreeProperty[])
 			current = Object.getOwnPropertyDescriptor(current, parent)?.value
 		}
 	}
+}
+
+export async function moveTree(
+	type:       Type,
+	property:   string,
+	id:         Identifier,
+	target:     Identifier,
+	position:   TreeDropPosition,
+	source    = dataSource(),
+	authorize?: (parent: Identifier | null) => Promise<void>
+): Promise<void>
+{
+	if ((position !== 'after') && (position !== 'before') && (position !== 'child')) {
+		throw new RangeError('Invalid tree drop position')
+	}
+	if (String(id) === String(target)) {
+		throw new RangeError('Circular tree parent relation')
+	}
+	const tree = treeProperties(type).find(tree => tree.property === property)
+	if (!tree) {
+		throw new RangeError('Unknown tree property')
+	}
+	await writeTrees(treeSource(source), type, [tree], async ([adapter]) => {
+		const moved      = await adapter.state(id)
+		const referenced = await adapter.state(target)
+		if (!moved || !referenced) {
+			throw new RangeError('Tree record does not exist')
+		}
+		let parent = (position === 'child') ? referenced.id : referenced.parent
+		if ((position !== 'child') && (parent !== null) && !await adapter.state(parent)) {
+			parent = null
+		}
+		await authorize?.(parent)
+		if (!tree.manualOrder && (String(moved.parent) === String(parent))) return
+
+		const object = await source.read(type, moved.id)
+		delete (object as Record<string, unknown>)[tree.parent]
+		Object.assign(object, { [`${tree.parent}Id`]: parent })
+		const placement = tree.manualOrder
+			? ((position === 'child') ? { position } : { position, sibling: referenced.id })
+			: undefined
+		pendingMoves.set(object, { parent, placement, property })
+		try {
+			await source.save(object)
+		}
+		finally {
+			pendingMoves.delete(object)
+		}
+	})
 }
 
 async function preflight(source: TreeSource, type: Type, trees: readonly TreeProperty[])
@@ -68,14 +126,14 @@ async function preflight(source: TreeSource, type: Type, trees: readonly TreePro
 	await source.select(type, [...columns], {}, new Limit(0))
 }
 
-export async function rebuildTrees(type: Type, source = dataSource())
+export async function rebuildTrees(type: Type, source = dataSource(), { initializeManualOrder = false } = {})
 {
 	const trees = treeProperties(type)
 	if (!trees.length) return
 
 	await writeTrees(treeSource(source), type, trees, async adapters => {
 		for (const adapter of adapters) {
-			await adapter.rebuild()
+			await adapter.rebuild(initializeManualOrder)
 		}
 	})
 }
@@ -141,6 +199,7 @@ export function treeSave<T extends object>(object: T, context: AroundSaveContext
 
 	assertNoObjectCycle(object, trees)
 	const existing = context.existing
+	const pending  = pendingMoves.get(object)
 	const source   = treeSource(context.source)
 	return writeTrees(source, typeOf(object), trees, async adapters => {
 		const before = existing
@@ -153,7 +212,11 @@ export function treeSave<T extends object>(object: T, context: AroundSaveContext
 			const property = trees[index].property
 			const after    = await adapters[index].state(saved.id)
 			if (!after) continue
-			const path = await adapters[index].move(before[index], after)
+			const move = (pending?.property === property) ? pending : undefined
+			if (move && (String(after.parent) !== String(move.parent))) {
+				throw new RangeError('Tree parent changed during the move')
+			}
+			const path = await adapters[index].move(before[index], after, false, move?.placement)
 			restoreOnRollback(source, saved, property)
 			Object.assign(saved, { [property]: path })
 		}
@@ -165,9 +228,9 @@ export function treeSave<T extends object>(object: T, context: AroundSaveContext
 function treeSource(source: DataSource): TreeSource
 {
 	if (
-		!('connection' in source) || !('inTransaction' in source)
-		|| !('columnName' in source) || !('targetName' in source)
-		|| !('onRollback' in source) || !('transaction' in source) || !('withTableLock' in source)
+		   !('connection' in source) || !('inTransaction' in source)
+		|| !('columnName' in source) || !('targetName'    in source)
+		|| !('onRollback' in source) || !('transaction'   in source) || !('withTableLock' in source)
 	) {
 		throw new TypeError('Tree writes require a transactional SQL data source')
 	}

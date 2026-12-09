@@ -4,8 +4,10 @@ import { greaterOrEqual }       from '@itrocks/sql-functions'
 import { less }                 from '@itrocks/sql-functions'
 import { OR }                   from '@itrocks/sql-functions'
 import type { Identifier }      from '@itrocks/storage'
+import type { TreePlacement }   from './algorithm'
 import type { TreeState }       from './algorithm'
 import { MysqlTree }            from './mysql-tree'
+import { placeTreeRow }         from './mysql-tree'
 import type { Interval }        from './nested-set'
 import { nestedSet }            from './nested-set'
 import { treePathBytes }        from './transformers'
@@ -24,9 +26,10 @@ function within(lower: number, upper: number)
 export class NestedSetMysqlTree extends MysqlTree
 {
 
-	override async move(before: TreeState | undefined, after: TreeState, reclassify = false): Promise<string>
+	override async move(before: TreeState | undefined, after: TreeState, reclassify = false, placement?: TreePlacement)
+		: Promise<string>
 	{
-		const unchanged = this.unchangedPath(before, after, reclassify)
+		const unchanged = this.unchangedPath(before, after, reclassify || !!placement)
 		if (unchanged) return unchanged
 
 		const source = before?.path
@@ -54,9 +57,13 @@ export class NestedSetMysqlTree extends MysqlTree
 		const start = parent
 			? parent.left + 1
 			: 0
-		const siblings = within(start, parent?.right ?? nestedSet.maximum)
-		const previous = await this.orderedNeighbor(after, parentId, true, siblings)
-		const next     = await this.orderedNeighbor(after, parentId, false, siblings)
+		const siblings         = within(start, parent?.right ?? nestedSet.maximum)
+		const [previous, next] = this.tree.manualOrder
+			? await this.manualNeighbors(after, parentId, siblings, placement)
+			: [
+				await this.orderedNeighbor(after, parentId, true, siblings),
+				await this.orderedNeighbor(after, parentId, false, siblings)
+			]
 		const lower    = previous
 			? nestedSet.decode(previous).right
 			: (parent?.left ?? 0)
@@ -81,7 +88,7 @@ export class NestedSetMysqlTree extends MysqlTree
 			const packed = await this.packBranch(after.id, source, parentId, depth, lower, upper)
 			if (packed) return packed
 		}
-		return this.relabel(after.id, parent, source)
+		return this.relabel(after.id, parent, source, placement)
 	}
 
 	private async packBranch(
@@ -107,15 +114,20 @@ export class NestedSetMysqlTree extends MysqlTree
 		return path
 	}
 
-	override async rebuild()
+	override async rebuild(initializeManualOrder = false)
 	{
-		await this.writePaths(nestedSet.rebuild(await this.rowsForRebuild()), true)
+		await this.writePaths(nestedSet.rebuild(await this.rowsForRebuild({}, initializeManualOrder)), true)
 	}
 
-	private async relabel(id: Identifier, parent?: Interval, source?: Interval): Promise<string>
+	private async relabel(id: Identifier, parent?: Interval, source?: Interval, placement?: TreePlacement)
+		: Promise<string>
 	{
 		if (!parent) {
-			const paths = nestedSet.rebuild(await this.rowsForRebuild())
+			const rows = await this.rowsForRebuild()
+			if (this.tree.manualOrder) {
+				placeTreeRow(rows, id, row => row.id, placement)
+			}
+			const paths = nestedSet.rebuild(rows)
 			const path  = paths.get(id)
 			if (!path) {
 				throw new Error('Tree record is absent from the reconstructed forest')
@@ -138,7 +150,10 @@ export class NestedSetMysqlTree extends MysqlTree
 			const ancestor = ancestorPath
 				? nestedSet.decode(ancestorPath)
 				: undefined
-			return this.relabel(id, ancestor, source)
+			return this.relabel(id, ancestor, source, placement)
+		}
+		if (this.tree.manualOrder) {
+			placeTreeRow(rows, id, row => row.id, placement)
 		}
 		const paths = nestedSet.rebuild(rows, {
 			depth:  parent.depth + 1,

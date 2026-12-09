@@ -5,6 +5,7 @@ import type { ProjectionSortPlan }     from '@itrocks/sql-build'
 import type { RegisterProjectionSort } from '@itrocks/sql-build'
 import type { Sort }                   from '@itrocks/storage'
 import { treePathLength }              from './materialized-path'
+import { manualTreeOrderOf }           from './tree-property'
 import { storedTreeOrder }             from './tree-property'
 import { treeOf }                      from './tree-property'
 
@@ -22,7 +23,7 @@ function treeSort(context: ProjectionSortContext): ProjectionSortPlan | undefine
 	if (typeof table !== 'function') return undefined
 	const type   = table as Type
 	const parent = treeOf(type, criterion.path)
-	if (parent === undefined) return undefined
+	if ((parent === undefined) || manualTreeOrderOf(type, criterion.path)) return undefined
 
 	const explicit = new Set(orderBy.map(order => order.path))
 	const append   = [...new Set(representativeOf(type).map(String))]

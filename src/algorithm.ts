@@ -4,6 +4,11 @@ import type { Identifier }       from '@itrocks/storage'
 import { MysqlTree }             from './mysql-tree'
 import type { TreeProperty }     from './tree-property'
 
+export type TreePlacement = {
+	position: 'after' | 'before'
+	sibling:  Identifier
+} | { position: 'child' }
+
 export type TreeState = {
 	id:     Identifier
 	parent: Identifier | null
@@ -23,8 +28,8 @@ export interface TreeStorage
 	readonly table: string
 
 	children(id: Identifier): Promise<Identifier[]>
-	move(before: TreeState | undefined, after: TreeState, reclassify?: boolean): Promise<string>
-	rebuild(): Promise<void>
+	move(before: TreeState | undefined, after: TreeState, reclassify?: boolean, placement?: TreePlacement): Promise<string>
+	rebuild(initializeManualOrder?: boolean): Promise<void>
 	state(id: Identifier): Promise<TreeState | undefined>
 
 }

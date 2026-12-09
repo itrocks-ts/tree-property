@@ -30,6 +30,15 @@ The standard edit and detail views omit the path property. Lists can render it a
 Assigning the parent changes the object in memory. Saving it through the MySQL data source updates the path
 and any affected descendants. Use separate path properties for independent hierarchies.
 
+Use `@Tree('parent', true)` to keep a user-defined sibling order in that tree. New records and records that change
+parent go after the destination parent's existing children. The tree column reads the stored path in this mode.
+The second argument defaults to `false` for automatic order.
+
+`moveTree(Type, treeProperty, id, targetId, position, source?, authorize?)` moves an existing branch. Position is
+`'child'`, `'before'` or `'after'`. A sibling position takes the target's parent and places the branch relative to
+the target in manual mode. The optional asynchronous `authorize(parentId)` callback runs inside the transaction
+before the write. It receives `null` for the root group.
+
 ## Configure MySQL
 
 Storing and maintaining tree paths requires a MySQL data source provided by `@itrocks/mysql`.
@@ -48,6 +57,8 @@ await rebuildTrees(Ticket)
 ```
 
 Pass another MySQL data source as the second argument to override the application's main data source.
+Rebuilding retains manual order from existing paths. Use `rebuildTrees(Ticket, undefined,
+{ initializeManualOrder: true })` to initialise manual order from the class sort and representative fields.
 
 ## Storage and maintenance
 

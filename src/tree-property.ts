@@ -1,5 +1,6 @@
 import type { ObjectOrType } from '@itrocks/class-type'
 import { constructorOf }     from '@itrocks/class-type'
+import { representativeOf }  from '@itrocks/class-view'
 import { decorate }          from '@itrocks/decorator/property'
 import { decoratorOf }       from '@itrocks/decorator/property'
 import { Length }            from '@itrocks/length'
@@ -24,12 +25,36 @@ import { nestedSet }         from './nested-set'
 export interface TreeProperty
 {
 
-	parent:   string
-	property: string
+	manualOrder?: boolean
+	parent:       string
+	property:     string
 
 }
 
-const tree = Symbol('tree')
+const manualTreeOrder = Symbol('manualTreeOrder')
+const tree            = Symbol('tree')
+
+export function defaultManualTreeOrder(target: ObjectOrType, treePath: string)
+{
+	const order = storedTreeOrder(target, treePath)
+	const paths = new Set([treePath, ...order.map(item => item.path)])
+	const extra = [...new Set(representativeOf(target).map(String))]
+		.filter(path => !paths.has(path))
+		.map(path => ({ descending: false, path }))
+	order.splice(
+		(order.at(-1)?.path === 'id')
+			? order.length - 1
+			: order.length,
+		0,
+		...extra
+	)
+	return order
+}
+
+export function manualTreeOrderOf<T extends object>(target: ObjectOrType<T>, property: string): boolean
+{
+	return decoratorOf<boolean | undefined, T>(target, property as keyof T, manualTreeOrder) ?? false
+}
 
 export function parentTreePath(path: string)
 {
@@ -56,7 +81,7 @@ export function storedTreeOrder(target: ObjectOrType, treePath: string)
 	return order
 }
 
-export function Tree(parent: string)
+export function Tree(parent: string, manualOrder = false)
 {
 	return <T extends object>(target: T, property: Extract<keyof T, string | symbol>) => {
 		if (typeof property !== 'string') {
@@ -66,6 +91,7 @@ export function Tree(parent: string)
 			throw new TypeError('A tree property must differ from its parent relation')
 		}
 		decorate<T>(tree, parent)(target, property)
+		decorate<T>(manualTreeOrder, manualOrder)(target, property)
 
 		const type = constructorOf(target)
 		AroundDelete(treeDelete)(type)
@@ -109,19 +135,23 @@ export function treeProperties<T extends object>(target: ObjectOrType<T>): TreeP
 		if ((property.type.type !== Binary) || !property.type.optional) {
 			throw new TypeError(`Use an optional Binary for tree property ${property.name}`)
 		}
-		trees.push({ parent, property: property.name })
+		const manualOrder = manualTreeOrderOf(target, property.name)
+		const tree        = { parent, property: property.name }
+		trees.push(manualOrder ? { ...tree, manualOrder } : tree)
 	}
 	return trees
 }
 
-export { materializedPath } from './materialized-path'
-export { treePathLength }   from './materialized-path'
-export type { TreeRow }     from './materialized-path'
-export { MysqlListSort }    from './mysql-sort'
-export { MysqlSort }        from './mysql-sort'
-export { rebuildTrees }     from './mysql'
-export { treeDelete }
-export { treeSave }
-export { nestedSet }        from './nested-set'
-export { treePathBytes }    from './transformers'
-export { treePathValue }    from './transformers'
+export { materializedPath }      from './materialized-path'
+export { treePathLength }        from './materialized-path'
+export type { TreeRow }          from './materialized-path'
+export { MysqlListSort }         from './mysql-sort'
+export { MysqlSort }             from './mysql-sort'
+export { moveTree }              from './mysql'
+export { rebuildTrees }          from './mysql'
+export type { TreeDropPosition } from './mysql'
+export { treeDelete }            from './mysql'
+export { treeSave }              from './mysql'
+export { nestedSet }             from './nested-set'
+export { treePathBytes }         from './transformers'
+export { treePathValue }         from './transformers'
